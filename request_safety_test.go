@@ -12,7 +12,7 @@ var secrets = []string{"t_secret_cart_key", "ck_live_secret", "cs_live_secret"}
 
 func TestErrorMessagesNameTheRouteButNeverTheQueryString(t *testing.T) {
 	s := newRecordingServer(t)
-	s.queue(400, `{"code":"cocart_coupon_invalid","message":"Coupon is not valid.","data":{"status":400}}`)
+	s.queue(400, `{"code":"cocart_invalid_coupon","message":"Coupon is not valid.","data":{"status":400}}`)
 	c := NewClient(s.URL, WithCartKey("t_secret_cart_key"), WithWooCommerceKeys("ck_live_secret", "cs_live_secret"))
 
 	_, err := c.Cart().ApplyCoupon(context.Background(), "nope")
@@ -20,7 +20,7 @@ func TestErrorMessagesNameTheRouteButNeverTheQueryString(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 	message := err.Error()
-	if message != "POST /cocart/v2/cart/apply-coupon: Coupon is not valid. [cocart_coupon_invalid]" {
+	if message != "POST /cocart/v2/cart/apply-coupon: Coupon is not valid. [cocart_invalid_coupon]" {
 		t.Errorf("message = %q", message)
 	}
 	if strings.Contains(message, "127.0.0.1") {

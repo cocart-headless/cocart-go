@@ -46,8 +46,8 @@ func TestCheckoutFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 53 {
-		t.Fatalf("found %d fixtures, want 53", len(files))
+	if len(files) != 63 {
+		t.Fatalf("found %d fixtures, want 63", len(files))
 	}
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".json")
@@ -208,10 +208,19 @@ func callCheckoutFixture(t *testing.T, client *Client, f checkoutFixture) (any, 
 	}
 
 	if f.Call.Target == "account" {
-		if f.Call.Method != "updateSubscriptionPaymentMethod" {
-			t.Fatalf("unknown account method %s", f.Call.Method)
+		switch f.Call.Method {
+		case "updateSubscriptionPaymentMethod":
+			return client.Account().UpdateSubscriptionPaymentMethod(ctx, num(0), obj(1))
+		case "getPaymentMethods":
+			return client.Account().GetPaymentMethods(ctx)
+		case "addPaymentMethod":
+			return client.Account().AddPaymentMethod(ctx, obj(0))
+		case "deletePaymentMethod":
+			return client.Account().DeletePaymentMethod(ctx, num(0))
+		case "setDefaultPaymentMethod":
+			return client.Account().SetDefaultPaymentMethod(ctx, num(0))
 		}
-		return client.Account().UpdateSubscriptionPaymentMethod(ctx, num(0), obj(1))
+		t.Fatalf("unknown account method %s", f.Call.Method)
 	}
 
 	co := client.Checkout()
@@ -316,6 +325,8 @@ func checkoutResultField(t *testing.T, r *CheckoutResult, key string) any {
 		return orNil(r.OrderStatus)
 	case "subscriptionId":
 		return orNil(r.SubscriptionID)
+	case "paymentMethodId":
+		return orNil(r.PaymentMethodID)
 	case "redirectUrl":
 		return orNil(r.RedirectURL)
 	case "clientSecret":

@@ -145,8 +145,9 @@ checkout.Get("customer.billing")          // the addresses, each with "formatted
 checkout.Get("delivery.needs_shipping")
 checkout.Get("delivery.packages")         // each package with its "rates" and "chosen_rate"
 
-// Optional parameters: another currency, amounts formatted for display, no product thumbnails
-checkout, err = client.Checkout().Get(ctx, map[string]string{"currency": "EUR", "formatted": "true", "thumb": "false"})
+// Optional parameters: amounts formatted for display, no product thumbnails. Also currency: the
+// store's own, or another one a plugin on the store adds (any other is 400 cocart_invalid_currency).
+checkout, err = client.Checkout().Get(ctx, map[string]string{"formatted": "true", "thumb": "false"})
 ```
 
 Save what the customer has entered so far, without placing the order. It returns the checkout, with what it did in `result`:
@@ -195,7 +196,7 @@ for _, method := range methods {
 }
 ```
 
-Each method has `supports` (`tokenization`, `save_payment`, `refunds`, `subscriptions`) and the customer's `saved_tokens`. Shipping methods are in the checkout's `delivery.packages`.
+Each method has `supports` (`tokenization`, `save_payment`, `add_payment_method`, `refunds`, `subscriptions`) and the customer's `saved_tokens`. Shipping methods are in the checkout's `delivery.packages`.
 
 ## Placing the Order
 
@@ -229,6 +230,7 @@ result, err := client.Checkout().PlaceOrder(ctx, map[string]any{
 | Charge a new WooPayments card | `wcpay-payment-method` | The payment method ID |
 | Charge a saved method | `wc-{gateway}-payment-token` | The saved method's `ID` |
 | Save the new card for later | `wc-{gateway}-new-payment-method` | `true` |
+| Charge a new card with WooCommerce Authorize.Net (CIM) | `wc-authorize-net-cim-credit-card-payment-nonce`, `-payment-descriptor`, `-last-four`, `-card-type`, `-expiry` | The payment nonce and descriptor from Authorize.Net's Accept SDK (not a WordPress nonce; it works once, for 15 minutes), and the card's last four digits, type (`visa`) and expiry (`12/30`) |
 
 Offline gateways (`bacs`, `cheque`, `cod`) need no `payment_data`. A free order (`payment.needs_payment` is `false`) needs neither `payment_method` nor `payment_data`. Calling `PlaceOrder` again for the same cart updates the same order rather than creating a second one.
 
@@ -254,20 +256,21 @@ default: // result.IsFailed()
 }
 ```
 
-`CheckoutResult` is the same for `PlaceOrder`, `PayForOrder`, `ConfirmReturn` and `Account().UpdateSubscriptionPaymentMethod()`:
+`CheckoutResult` is the same for `PlaceOrder`, `PayForOrder`, `ConfirmReturn`, `Account().UpdateSubscriptionPaymentMethod()` and `Account().AddPaymentMethod()`:
 
 | Field / method | Meaning |
 |---|---|
-| `Code` | `result.code`: `cocart.PaymentOrderPlaced` (`"order_placed"`), `PaymentActionRequired`, `PaymentPending`, `PaymentFailed`, or `PaymentMethodChanged` for a subscription. A `PaymentResultCode` string, so other values come through as they are. A response without one reads as `PaymentFailed`, never as complete |
-| `IsComplete()` | `order_placed` (or `payment_method_changed`) with nothing left to do: no `action` |
+| `Code` | `result.code`: `cocart.PaymentOrderPlaced` (`"order_placed"`), `PaymentActionRequired`, `PaymentPending`, `PaymentFailed`, `PaymentMethodChanged` for a subscription, or `PaymentMethodAdded` for a saved payment method. A `PaymentResultCode` string, so other values come through as they are. A response without one reads as `PaymentFailed`, never as complete |
+| `IsComplete()` | `order_placed`, `payment_method_changed` or `payment_method_added` with nothing left to do: no `action` |
 | `IsAwaitingPayment()` | `order_placed` with an `action`: the order is placed and the customer still pays ([Paying Outside the Checkout](#paying-outside-the-checkout)) |
 | `NeedsConfirmation()` | `action_required` with a `ClientSecret`: an in-page step |
 | `NeedsRedirect()` | `action_required` with only an off-site address: send the customer to `RedirectURL` |
 | `IsPending()` | `payment_pending`: the gateway hasn't confirmed yet |
 | `IsFailed()` | `payment_failed` |
-| `Object` | `"order"`, or `"subscription"` after a subscription's payment method change |
+| `Object` | `"order"`, `"subscription"` after a subscription's payment method change, or `"saved_payment_method"` after adding one |
 | `OrderID`, `OrderKey`, `OrderNumber`, `OrderStatus` | The order (`id`, `key`, `number`, `status.code`), when `Object` is `"order"` |
 | `SubscriptionID` | The subscription's ID, when `Object` is `"subscription"` |
+| `PaymentMethodID` | The saved payment method's ID, when the document is one. `0` until it is saved |
 | `RedirectURL` | With `action_required`, the off-site step; otherwise the page to show once the payment is done (the order-received page, or the gateway's own). Only ever an `https` or `http` address: anything else in the response (a `javascript:` URL, another app's link) is left out |
 | `ClientSecret`, `IntentType` | For [3D Secure in the page](#3d-secure-in-the-page) (`payment_intent` or `setup_intent`), and payments made in the page |
 | `PaymentMethodType` | For `IsAwaitingPayment()` with Stripe: `cashapp`, `wechat_pay`, `boleto`, `oxxo` or `multibanco` |
@@ -376,6 +379,10 @@ for _, method := range methods {
 ```
 
 Pay with one with `"payment_data": map[string]any{"wc-stripe-payment-token": method.ID}`. To save a new card, add `"wc-stripe-new-payment-method": true`. A guest has none.
+
+The order and the saved payment method must both be the logged-in customer's. Otherwise the payment fails (`payment_failed`), also when paying an unpaid order with its key.
+
+To list, add or delete them, or choose the default, without an order, see [Saved Payment Methods](account.md#saved-payment-methods).
 
 ## The Thank-You Page
 

@@ -38,7 +38,7 @@ func (b *bodyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	case answer == http.StatusConflict:
 		reply = `{"code":"cocart_payment_in_progress","message":"This order is already being placed.","data":{"status":409}}`
 	case answer >= 400:
-		reply = `{"code":"cocart_cant_checkout_empty_cart","message":"Cannot checkout with empty cart.","data":{"status":400}}`
+		reply = `{"code":"cocart_cart_empty","message":"Cannot checkout with empty cart.","data":{"status":400}}`
 	}
 	return &http.Response{
 		StatusCode: answer,
@@ -125,7 +125,7 @@ func TestPlaceOrderKeepsAnErrorTheStoreAnsweredWith(t *testing.T) {
 		t.Fatal("the store answered: the outcome is known")
 	}
 	var cocartErr *CoCartError
-	if !errors.As(err, &cocartErr) || cocartErr.ErrorCode != "cocart_cant_checkout_empty_cart" {
+	if !errors.As(err, &cocartErr) || cocartErr.ErrorCode != "cocart_cart_empty" {
 		t.Errorf("err = %#v", err)
 	}
 }

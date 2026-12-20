@@ -261,6 +261,47 @@ func (e *AccountEndpoint) CancelResubscribe(ctx context.Context, id int) (*Respo
 	return e.doRaw(ctx, http.MethodDelete, e.rawPath(fmt.Sprintf("subscriptions/%d/resubscribe", id)), nil, nil)
 }
 
+// --- Saved payment methods (CoCart Plus) ---
+
+// GetPaymentMethods returns the customer's saved payment methods, for every
+// gateway, as a list.
+func (e *AccountEndpoint) GetPaymentMethods(ctx context.Context) (*Response, error) {
+	return e.doRawGet(ctx, "payment-methods", nil)
+}
+
+// AddPaymentMethod saves a payment method to the customer's account without an
+// order: payment_method (gateway ID, e.g. "stripe"), payment_data (the same as
+// at checkout, e.g. {"wc-stripe-payment-method": "pm_…"}) and optionally
+// is_default. The gateway must support it (supports.add_payment_method in
+// [CheckoutEndpoint.GetPaymentMethods]).
+//
+// It returns a CheckoutResult, read as at checkout: IsComplete once saved
+// (PaymentMethodAdded, with PaymentMethodID); on NeedsConfirmation, confirm
+// ClientSecret with the gateway's SDK and call again with the same input; on
+// NeedsRedirect, send the customer to RedirectURL, and call again with the
+// same input when they come back. A declined card is a failed result, not an
+// error. Adding another too soon is 429 cocart_rate_limit_exceeded.
+func (e *AccountEndpoint) AddPaymentMethod(ctx context.Context, data map[string]any) (*CheckoutResult, error) {
+	resp, err := e.doRawPost(ctx, "payment-methods", withPaymentDataPairs(data))
+	if err != nil {
+		return nil, err
+	}
+	return checkoutResultFromResponse(resp), nil
+}
+
+// DeletePaymentMethod deletes a saved payment method. It returns it as it was,
+// with "payment_method_deleted" in result. One a subscription still needs is
+// 409 cocart_payment_method_cannot_be_deleted.
+func (e *AccountEndpoint) DeletePaymentMethod(ctx context.Context, id int) (*Response, error) {
+	return e.doRaw(ctx, http.MethodDelete, e.rawPath(fmt.Sprintf("payment-methods/%d", id)), nil, nil)
+}
+
+// SetDefaultPaymentMethod makes a saved payment method the customer's default.
+// It returns it, with "default_payment_method_set" in result.
+func (e *AccountEndpoint) SetDefaultPaymentMethod(ctx context.Context, id int) (*Response, error) {
+	return e.doRawPost(ctx, fmt.Sprintf("payment-methods/%d/default", id), nil)
+}
+
 // --- Order withdrawal (CoCart Plus) ---
 
 // RequestOrderWithdrawal submits an order withdrawal (right of withdrawal)

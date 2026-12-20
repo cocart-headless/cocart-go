@@ -42,7 +42,7 @@ func TestGetRetryDelayReadsRateLimitRetryAfterFirst(t *testing.T) {
 
 func TestA429IsRetriedAfterRateLimitRetryAfter(t *testing.T) {
 	s := newRecordingServer(t)
-	s.queue(429, `{"code":"cocart_rate_limited","message":"Slow down"}`, map[string]string{"RateLimit-Retry-After": "0"})
+	s.queue(429, `{"code":"cocart_rate_limit_exceeded","message":"Slow down"}`, map[string]string{"RateLimit-Retry-After": "0"})
 	s.queue(200, `{"items":[]}`)
 	c := NewClient(s.URL, WithMaxRetries(1))
 	var delays []time.Duration
@@ -181,7 +181,7 @@ func TestRequestRawErrorNamesTheRouteAndEmitsAnErrorEvent(t *testing.T) {
 
 func TestRequestRawIsNeverRetried(t *testing.T) {
 	s := newRecordingServer(t)
-	s.queue(429, `{"code":"cocart_rate_limited","message":"Slow down"}`, map[string]string{"RateLimit-Retry-After": "0"})
+	s.queue(429, `{"code":"cocart_rate_limit_exceeded","message":"Slow down"}`, map[string]string{"RateLimit-Retry-After": "0"})
 	c := NewClient(s.URL, WithMaxRetries(3))
 	c.RequestRaw(context.Background(), http.MethodPost, "cocart/v2/checkout", nil, map[string]any{"payment_method": "cod"})
 	if n := len(s.all()); n != 1 {

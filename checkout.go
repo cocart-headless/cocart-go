@@ -37,12 +37,14 @@ const (
 	PaymentFailed PaymentResultCode = "payment_failed"
 	// PaymentMethodChanged: a subscription's payment method changed.
 	PaymentMethodChanged PaymentResultCode = "payment_method_changed"
+	// PaymentMethodAdded: a payment method was saved to the customer's account.
+	PaymentMethodAdded PaymentResultCode = "payment_method_added"
 )
 
 // CheckoutResult is the outcome of a call that takes payment: placing an
-// order, paying for an unpaid order, returning from an off-site step, or
-// changing a subscription's payment method (CoCart Plus 2.0). It's read from
-// the response's result.
+// order, paying for an unpaid order, returning from an off-site step, changing
+// a subscription's payment method, or saving a payment method to the
+// customer's account (CoCart Plus 2.0). It's read from the response's result.
 //
 // A declined card is a result (IsFailed), not an error. Errors are kept for
 // requests the store refuses before it tries to take payment.
@@ -50,12 +52,13 @@ const (
 // Printing a result (%v, %+v, %#v) never shows ClientSecret or OrderKey.
 type CheckoutResult struct {
 	// Code is result.code: PaymentOrderPlaced, PaymentActionRequired,
-	// PaymentPending, PaymentFailed, or PaymentMethodChanged for a
-	// subscription. A response without one reads as PaymentFailed, never as
-	// complete.
+	// PaymentPending, PaymentFailed, PaymentMethodChanged for a subscription, or
+	// PaymentMethodAdded for a saved payment method. A response without one
+	// reads as PaymentFailed, never as complete.
 	Code PaymentResultCode
-	// Object is the document returned: "order", or "subscription" after a
-	// subscription's payment method change.
+	// Object is the document returned: "order", "subscription" after a
+	// subscription's payment method change, or "saved_payment_method" after
+	// adding one.
 	Object string
 	// OrderID, OrderKey, OrderNumber and OrderStatus describe the order, when
 	// the document is an order. OrderKey is needed to view or pay for it as a
@@ -67,6 +70,9 @@ type CheckoutResult struct {
 	OrderStatus string
 	// SubscriptionID is the subscription's ID, when the document is a subscription.
 	SubscriptionID int
+	// PaymentMethodID is the saved payment method's ID, when the document is
+	// one. 0 until it is saved.
+	PaymentMethodID int
 	// RedirectURL is where to send the customer: the off-site step when
 	// NeedsRedirect, otherwise the page to show once the payment is done (the
 	// order-received page, or the gateway's own). Only ever an https or http
@@ -94,15 +100,17 @@ type CheckoutResult struct {
 	// ActionData what the action needs, e.g. client_secret or redirect.
 	ActionType string
 	ActionData map[string]any
-	// Response is the raw response: the order, or the subscription.
+	// Response is the raw response: the order, the subscription, or the saved
+	// payment method.
 	Response *Response
 }
 
 // IsComplete reports whether the order is placed (paid, nothing to pay, or
-// held for review or offline payment), or the subscription's payment method
-// changed, with nothing left for the customer to do.
+// held for review or offline payment), the subscription's payment method
+// changed, or the payment method was saved, with nothing left for the customer
+// to do.
 func (r *CheckoutResult) IsComplete() bool {
-	return (r.Code == PaymentOrderPlaced || r.Code == PaymentMethodChanged) && r.ActionType == ""
+	return (r.Code == PaymentOrderPlaced || r.Code == PaymentMethodChanged || r.Code == PaymentMethodAdded) && r.ActionType == ""
 }
 
 // IsAwaitingPayment reports whether the order is placed but not paid yet: the
@@ -144,15 +152,15 @@ func (r *CheckoutResult) IsFailed() bool {
 // String describes the result for %v and %+v. It leaves out ClientSecret,
 // OrderKey, ActionData and the response, so logging a result doesn't leak them.
 func (r CheckoutResult) String() string {
-	return fmt.Sprintf("CheckoutResult{Code:%s Object:%s OrderID:%d OrderNumber:%s OrderStatus:%s SubscriptionID:%d ActionType:%s Message:%q ErrorCode:%s}",
-		r.Code, r.Object, r.OrderID, r.OrderNumber, r.OrderStatus, r.SubscriptionID, r.ActionType, r.Message, r.ErrorCode)
+	return fmt.Sprintf("CheckoutResult{Code:%s Object:%s OrderID:%d OrderNumber:%s OrderStatus:%s SubscriptionID:%d PaymentMethodID:%d ActionType:%s Message:%q ErrorCode:%s}",
+		r.Code, r.Object, r.OrderID, r.OrderNumber, r.OrderStatus, r.SubscriptionID, r.PaymentMethodID, r.ActionType, r.Message, r.ErrorCode)
 }
 
 // GoString describes the result for %#v. Like String, it leaves out
 // ClientSecret, OrderKey, ActionData and the response.
 func (r CheckoutResult) GoString() string {
-	return fmt.Sprintf("cocart.CheckoutResult{Code:%q, Object:%q, OrderID:%d, OrderNumber:%q, OrderStatus:%q, SubscriptionID:%d, RedirectURL:%q, IntentType:%q, PaymentMethodType:%q, Message:%q, ErrorCode:%q, GatewayErrorCode:%q, GatewayMessage:%q, ActionType:%q}",
-		string(r.Code), r.Object, r.OrderID, r.OrderNumber, r.OrderStatus, r.SubscriptionID, r.RedirectURL, r.IntentType, r.PaymentMethodType, r.Message, r.ErrorCode, r.GatewayErrorCode, r.GatewayMessage, r.ActionType)
+	return fmt.Sprintf("cocart.CheckoutResult{Code:%q, Object:%q, OrderID:%d, OrderNumber:%q, OrderStatus:%q, SubscriptionID:%d, PaymentMethodID:%d, RedirectURL:%q, IntentType:%q, PaymentMethodType:%q, Message:%q, ErrorCode:%q, GatewayErrorCode:%q, GatewayMessage:%q, ActionType:%q}",
+		string(r.Code), r.Object, r.OrderID, r.OrderNumber, r.OrderStatus, r.SubscriptionID, r.PaymentMethodID, r.RedirectURL, r.IntentType, r.PaymentMethodType, r.Message, r.ErrorCode, r.GatewayErrorCode, r.GatewayMessage, r.ActionType)
 }
 
 // SavedPaymentMethod is a logged-in customer's saved payment method.
@@ -303,9 +311,12 @@ func checkoutResultFromResponse(resp *Response) *CheckoutResult {
 		ActionData:        actionData,
 		Response:          resp,
 	}
-	if object == "subscription" {
+	switch object {
+	case "subscription":
 		r.SubscriptionID = intOf(data["id"])
-	} else {
+	case "saved_payment_method":
+		r.PaymentMethodID = intOf(data["id"])
+	default:
 		r.OrderID = intOf(data["id"])
 		r.OrderKey = textOf(data["key"])
 		r.OrderNumber = numberText(data["number"])

@@ -333,6 +333,69 @@ Confirm as in [3D Secure in the Page](checkout.md#3d-secure-in-the-page); `strip
 | `cocart_subscription_payment_token_needs_confirmation` | 400 | The saved method must be confirmed before it can pay renewals |
 | `cocart_payment_in_progress` | 409 | Another change is still taking payment for this subscription: check it before trying again |
 
+## Saved Payment Methods
+
+> Requires CoCart Plus. The customer must be logged in.
+
+The payment methods the customer has saved, for every gateway, managed without placing an order. `GetPaymentMethods` returns them as a list, empty when there are none:
+
+```go
+resp, err := client.Account().GetPaymentMethods(ctx)
+
+var methods []map[string]any
+json.Unmarshal(resp.Body, &methods)
+for _, method := range methods {
+	fmt.Println(method["id"], method["payment_method"], method["label"]) // 42 stripe Visa ending in 4242 (expires 12/30)
+	// Also payment_method_title, type, expires ("12/2030", or nil), is_default and
+	// allowed_actions (["set_default", "delete"]: what the customer can do with it now).
+}
+
+client.Account().SetDefaultPaymentMethod(ctx, 42) // result.code "default_payment_method_set"
+client.Account().DeletePaymentMethod(ctx, 42)     // result.code "payment_method_deleted"
+```
+
+The last two return the payment method, with what happened in `result`. Show the customer its `message`: when a subscription moves to another payment method, it says so.
+
+### Add a Payment Method
+
+Only offer it for gateways with `supports.add_payment_method` in the checkout's [payment methods](checkout.md#saved-payment-methods); it is always `false` for a guest. Send the same `payment_data` as at checkout, from the [Quick Start](checkout.md#quick-start) (nothing is charged). A card may need 3D Secure, so `AddPaymentMethod` returns the same [`CheckoutResult`](checkout.md#reading-the-result) as checkout:
+
+```go
+result, err := client.Account().AddPaymentMethod(ctx, map[string]any{
+	"payment_method": "stripe",
+	"payment_data":   map[string]any{"wc-stripe-payment-method": r.FormValue("payment_method_id")},
+	"is_default":     true, // optional
+})
+
+switch {
+case result.IsComplete():
+	// Code is cocart.PaymentMethodAdded.
+	fmt.Println(result.PaymentMethodID, result.Response.GetString("label", "")) // 42 Visa ending in 4242 (expires 12/30)
+case result.NeedsConfirmation():
+	// Confirm ClientSecret in the browser, then call AddPaymentMethod again with the same input.
+case result.NeedsRedirect():
+	// Then call AddPaymentMethod again with the same input when the customer is back.
+	http.Redirect(w, r, result.RedirectURL, http.StatusSeeOther)
+case result.IsPending():
+	// Not confirmed yet: GetPaymentMethods shows it once it is.
+default:
+	fmt.Println(result.Message)
+}
+```
+
+Confirm as in [3D Secure in the Page](checkout.md#3d-secure-in-the-page). The customer's first payment method is always their default, and some gateways make every new one the default: `is_default` in the response says.
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `cocart_invalid_payment_method` | 400 | The gateway isn't available |
+| `cocart_add_payment_method_unsupported` | 400 | The gateway only saves payment methods at checkout, if at all |
+| `cocart_payment_method_not_found` | 404 | No such saved payment method for this customer |
+| `cocart_payment_method_cannot_be_deleted` | 409 | It is in use, e.g. by a subscription |
+| `cocart_payment_in_progress` | 409 | Another one is still being added |
+| `cocart_rate_limit_exceeded` | 429 | Less than 20 seconds since the last one; `data.retry_after` in the response gives the seconds to wait. Sending the same request again after 3D Secure doesn't count |
+
+A declined card isn't an error: it comes back as a failed result, as at checkout.
+
 ## Order Withdrawal
 
 Submits a right-of-withdrawal request (WooCommerce's order withdrawal feature, WooCommerce 11.1+). No login needed; the response is the same whether or not the order matched, with `withdrawal_requested` in `result` and the email the acknowledgement went to:
