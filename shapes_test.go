@@ -302,9 +302,9 @@ func TestResponseGetNoticesKeyedByType(t *testing.T) {
 }
 
 func TestResponseGetExtensions(t *testing.T) {
-	r := &Response{Body: []byte(`{"extensions":{"recurring_totals":{"abc":{"totals":{"period":"/ month"}}}}}`)}
-	recurring, ok := r.GetExtensions()["recurring_totals"].(map[string]any)
-	if !ok || recurring["abc"] == nil {
+	r := &Response{Body: []byte(`{"extensions":{"recurring_totals":[{"key":"1_month","item_key":"abc","totals":{"period":"/ month"}}]}}`)}
+	recurring, ok := r.GetExtensions()["recurring_totals"].([]any)
+	if !ok || len(recurring) != 1 {
 		t.Errorf("extensions = %v", r.GetExtensions())
 	}
 	for _, body := range []string{`{"extensions":[]}`, `{}`} {
